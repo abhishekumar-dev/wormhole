@@ -1,14 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, Clipboard, File, X } from "lucide-react";
+import { Check, Clipboard, File, Upload, X } from "lucide-react";
 import { useRoomSocket } from "@/hooks/use-room-socket";
 import { usePeerTransfer } from "@/hooks/use-peer-transfer";
 import { loadPeerKeys, publishAndLoadPeerKeys, type PeerPublicKeyRecord } from "@/lib/key-exchange";
 import { readCredentials, type RoomCredentials } from "@/lib/rooms";
 import { useRoomStore } from "@/stores/room-store";
+import { SiteHeader } from "@/components/ui/site-header";
 
 type Props = { roomId: string };
 
@@ -35,6 +35,7 @@ export function RoomClient({ roomId }: Props) {
     typeof window === "undefined" ? null : readCredentials(roomId),
   );
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [draggingFile, setDraggingFile] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
   const [peerKeys, setPeerKeys] = useState<PeerPublicKeyRecord[]>([]);
@@ -104,109 +105,115 @@ export function RoomClient({ roomId }: Props) {
   }
 
   return (
-    <div>
-      <header>
-        <Link href="/">wormhole</Link>{" "}
-        <span>{connectionText}</span>{" "}
-        <button type="button" onClick={copyInvite}>
-            {copied ? <Check size={14} /> : <Clipboard size={14} />}
-          {copied ? "Copied" : "Copy room code"}
+    <>
+      <SiteHeader status={connectionText}>
+        <button className="button button-ghost copy-room" type="button" onClick={copyInvite}>
+          {copied ? <Check size={15} /> : <Clipboard size={15} />}{copied ? "Copied" : "Copy room code"}
         </button>
-      </header>
-
-      <main>
-        <p>SHARED ROOM</p>
-        <h1>{roomId.slice(0, 8).toUpperCase()}</h1>
-        <p>Room code: <code>{roomId}</code></p>
-
-        {error ? <p role="alert">{error}</p> : null}
-
-        <section>
-          <h2>Share a file</h2>
-          <p>File stays on your device.</p>
-          <div>
-            <input
-              ref={fileInput}
-              type="file"
-              aria-label="Choose a file to send to room participants"
-              onChange={(event) => chooseFile(event.target.files?.[0] ?? null)}
-            />
+      </SiteHeader>
+      <main className="room-main">
+        <div className="room-grid">
+          <section className="card share-card">
+            <p className="eyebrow">SHARED ROOM</p>
+            <h1 className="room-code">{roomId.slice(0, 8).toUpperCase()}</h1>
+            <p className="full-code">Room code: <code>{roomId}</code></p>
+            {error ? <p className="form-error" role="alert">{error}</p> : null}
+            <h2 className="share-heading">Share a file</h2>
+            <label
+              className={`drop-zone${draggingFile ? " drop-zone-over" : ""}`}
+              onDragOver={(event) => { event.preventDefault(); setDraggingFile(true); }}
+              onDragLeave={() => setDraggingFile(false)}
+              onDrop={(event) => { event.preventDefault(); setDraggingFile(false); chooseFile(event.dataTransfer.files?.[0] ?? null); }}
+            >
+              <input
+                ref={fileInput}
+                className="file-input-hidden"
+                type="file"
+                aria-label="Choose a file to send to room participants"
+                onChange={(event) => chooseFile(event.target.files?.[0] ?? null)}
+              />
+              <Upload size={27} aria-hidden="true" />
+              <strong>{selectedFile ? "Choose another file" : "Choose a file"}</strong>
+              <span>or drop it here. It stays on your device and goes straight to people in the room.</span>
+            </label>
             {selectedFile ? (
-              <div>
-                <File size={17} />
-                <span>{selectedFile.name}</span>{" "}
-                <span>{formatBytes(selectedFile.size)}</span>{" "}
-                <button type="button" aria-label="Clear selection" onClick={() => { if (fileInput.current) fileInput.current.value = ""; chooseFile(null); }}><X size={15} /> Clear</button>
+              <div className="selected-file">
+                <File size={16} aria-hidden="true" />
+                <span className="selected-name">{selectedFile.name}</span>
+                <span className="muted">{formatBytes(selectedFile.size)}</span>
+                <button className="text-button" type="button" aria-label="Clear selected file" onClick={() => { if (fileInput.current) fileInput.current.value = ""; chooseFile(null); }}><X size={15} /> Clear</button>
               </div>
-            ) : <p>Select a file to send it to the people in this room.</p>}
-          </div>
-          <p>Files up to 512 MB transfer directly to peers. File data does not pass through the Worker.</p>
-          <div aria-live="polite">
-            {transfers.filter((transfer) => transfer.direction === "receiving").map((transfer) => (
-              <p key={transfer.id}>
-                Downloading {transfer.name}{transfer.status === "connecting" ? " · starting" : ""}
-                {transfer.status === "transferring" ? ` · ${formatBytes(transfer.speedBytesPerSecond ?? 0)}/s` : ""}
-                {transfer.error ? ` · ${transfer.error}` : ""}
-                {transfer.status === "transferring" || transfer.status === "connecting" || transfer.status === "complete" ? (
-                  <progress aria-label={`Downloading ${transfer.name}`} value={transfer.bytes} max={Math.max(transfer.size, 1)} />
-                ) : null}
-              </p>
-            ))}
-          </div>
-          {incomingOffers.length ? (
-            <section>
-              <h3>Incoming files</h3>
-              <ul>
-                {incomingOffers.map((offer) => {
-                  return (
-                    <li key={offer.id}>
-                      {offer.name} · {formatBytes(offer.size)}{" "}
-                      <button type="button" onClick={() => acceptOffer(offer.id)}>Accept and download</button>{" "}
-                      <button type="button" onClick={() => declineOffer(offer.id)}>Decline</button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ) : null}
-          {receivedFiles.length ? (
-            <section>
-              <h3>Received files</h3>
-              <ul>
-                {receivedFiles.map((file) => (
-                  <li key={file.id}><a href={file.url} download={file.name}>{file.name}</a> · {formatBytes(file.size)}</li>
+            ) : null}
+            <p className="file-note">Files up to 512 MB transfer directly to peers. File data doesn’t pass through the Worker.</p>
+          </section>
+
+          <section className="card people-card">
+            <div className="section-title-row">
+              <h2>People here</h2>
+              <span className="online-pill">{participants.length} online</span>
+            </div>
+            <p className="muted peer-count">Peer connections · {connectedPeerCount} of {remoteParticipants.length} connected</p>
+            {participants.length ? (
+              <ul className="people-list">
+                {participants.map((participant) => (
+                  <li className="person" key={participant.participantId}>
+                    <span className="avatar" aria-hidden="true">{initials(participant.name)}</span>
+                    <div className="person-info">
+                      <strong>{participant.name}{participant.participantId === credentials?.participantId ? <span className="you-label"> (you)</span> : null}</strong>
+                      {participant.attachedFiles.length ? (
+                        <ul className="participant-files">
+                          {participant.attachedFiles.map((file) => <li key={file.fileId}>{file.name} · {formatBytes(file.size)}</li>)}
+                        </ul>
+                      ) : participant.selectedFile ? (
+                        <span className="person-file">{participant.selectedFile.name} · {formatBytes(participant.selectedFile.size)}</span>
+                      ) : <span className="muted person-file">In the room</span>}
+                    </div>
+                  </li>
                 ))}
               </ul>
-            </section>
+            ) : <p className="empty-state">Waiting for someone to join. Copy the room code to invite them.</p>}
+          </section>
+        </div>
+
+        <section className="card transfers-card" aria-live="polite">
+          <h2>Transfers</h2>
+          {incomingOffers.length ? (
+            <div className="transfer-list">
+              {incomingOffers.map((offer) => (
+                <div className="transfer-item" key={offer.id}>
+                  <div className="transfer-name"><File size={17} /><strong>{offer.name}</strong><span className="muted">{formatBytes(offer.size)}</span></div>
+                  <div className="transfer-actions">
+                    <button className="button button-small button-primary" type="button" onClick={() => acceptOffer(offer.id)}>Accept</button>
+                    <button className="button button-small button-ghost" type="button" onClick={() => declineOffer(offer.id)}>Decline</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+          {transfers.filter((transfer) => transfer.direction === "receiving").map((transfer) => (
+            <div className="transfer-item transfer-progress-item" key={transfer.id}>
+              <div className="transfer-status-row">
+                <strong>{transfer.status === "complete" ? "Received" : "Downloading"} {transfer.name}</strong>
+                <span className="muted">
+                  {transfer.status === "transferring" ? `${formatBytes(transfer.speedBytesPerSecond ?? 0)}/s` : transfer.error ?? (transfer.status === "connecting" ? "Starting…" : transfer.status === "complete" ? "Complete" : "")}
+                </span>
+              </div>
+              {transfer.status === "transferring" || transfer.status === "connecting" || transfer.status === "complete" ? (
+                <progress className="transfer-progress" aria-label={`Downloading ${transfer.name}`} value={transfer.bytes} max={Math.max(transfer.size, 1)} />
+              ) : null}
+            </div>
+          ))}
+          {receivedFiles.length ? (
+            <ul className="received-files">
+              {receivedFiles.map((file) => <li key={file.id}><File size={16} /><a href={file.url} download={file.name}>{file.name}</a><span className="muted">{formatBytes(file.size)}</span></li>)}
+            </ul>
+          ) : null}
+          {!incomingOffers.length && !transfers.some((transfer) => transfer.direction === "receiving") && !receivedFiles.length ? (
+            <p className="empty-state">Nothing moving yet. Choose a file to send it through the wormhole.</p>
           ) : null}
         </section>
-
-        <section>
-          <h2>People here · {participants.length} online</h2>
-          <p>Peer connections · {connectedPeerCount} of {remoteParticipants.length} connected</p>
-          {participants.length ? (
-            <ul>
-              {participants.map((participant) => (
-                <li key={participant.participantId}>
-                  <span>{initials(participant.name)} · </span>
-                  <div>
-                    <b>{participant.name}{participant.participantId === credentials?.participantId ? <span> (you)</span> : null}</b>
-                    {participant.attachedFiles.length ? (
-                      <ul>
-                        {participant.attachedFiles.map((file) => (
-                          <li key={file.fileId}>{file.name} · {formatBytes(file.size)}</li>
-                        ))}
-                      </ul>
-                    ) : participant.selectedFile ? (
-                      <p>{participant.selectedFile.name} · {formatBytes(participant.selectedFile.size)}</p>
-                    ) : <p>In the room</p>}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : <p>Waiting for someone to join. Copy the room code to share this room.</p>}
-        </section>
+        <footer className="room-footer">Rooms are coordinated by Cloudflare and expire after 24 hours.</footer>
       </main>
-    </div>
+    </>
   );
 }

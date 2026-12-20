@@ -26,20 +26,21 @@ export function CreateRoomForm() {
   }
 
   return (
-    <form onSubmit={handleCreate}>
+    <form className="stack-form" onSubmit={handleCreate}>
       <label htmlFor="display-name">Your name <span>optional</span></label>
       <input
+        className="text-input"
         id="display-name"
         maxLength={40}
         placeholder="e.g. Alex"
         value={name}
         onChange={(event) => setName(event.target.value)}
       />
-      {error ? <p role="alert">{error}</p> : null}
-      <button type="submit" disabled={loading}>
+      {error ? <p className="form-error" role="alert">{error}</p> : null}
+      <button className="button button-primary" type="submit" disabled={loading}>
         {loading ? <LoaderCircle size={18} /> : <>Create a room <ArrowRight size={17} /></>}
       </button>
-      <p>No account needed. Share the room code to invite people.</p>
+      <p className="form-note">No account needed. Share the room code to invite people.</p>
     </form>
   );
 }
