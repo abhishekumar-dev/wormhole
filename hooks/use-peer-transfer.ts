@@ -271,6 +271,7 @@ export function usePeerTransfer(
     channel.binaryType = "arraybuffer";
     channel.bufferedAmountLowThreshold = BUFFER_LOW_WATER;
     channel.onopen = () => {
+      setPeerStates((current) => ({ ...current, [peerId]: "connected" }));
       const file = fileRef.current;
       if (file) offerFileToPeer(peerId, entry, file);
     };
@@ -389,7 +390,10 @@ export function usePeerTransfer(
       }, delay);
     };
     pc.onicecandidate = (event) => {
-      if (!event.candidate) return;
+      if (!event.candidate) {
+        sendSignal(peerId, { type: "candidate", candidate: "" });
+        return;
+      }
       const candidate = event.candidate.toJSON();
       sendSignal(peerId, {
         type: "candidate",
@@ -400,6 +404,17 @@ export function usePeerTransfer(
       });
     };
     pc.ondatachannel = (event) => attachDataChannel(peerId, entry, event.channel);
+    pc.oniceconnectionstatechange = () => {
+      const iceState = pc.iceConnectionState;
+      const state: RTCPeerConnectionState = iceState === "completed"
+        ? "connected"
+        : iceState === "checking"
+          ? "connecting"
+          : iceState === "new"
+            ? pc.connectionState
+            : iceState;
+      setPeerStates((current) => ({ ...current, [peerId]: state }));
+    };
     pc.onconnectionstatechange = () => {
       setPeerStates((current) => ({ ...current, [peerId]: pc.connectionState }));
       if (pc.connectionState === "connected") {
