@@ -78,6 +78,7 @@ type PeerConnectionEntry = {
   activeSend: Transfer | null;
   pendingSend: PendingSend | null;
   acceptedOffer: IncomingOffer | null;
+  iceRestartAttempts: number;
   restartTimer?: ReturnType<typeof setTimeout>;
 };
 
@@ -363,6 +364,7 @@ export function usePeerTransfer(
       activeSend: null,
       pendingSend: null,
       acceptedOffer: null,
+      iceRestartAttempts: 0,
     };
     entriesRef.current.set(peerId, entry);
     const scheduleIceRestart = (delay: number) => {
@@ -370,14 +372,17 @@ export function usePeerTransfer(
       if (!ownId || ownId.localeCompare(peerId) >= 0 || entry.restartTimer) return;
       entry.restartTimer = setTimeout(() => {
         entry.restartTimer = undefined;
-        if (pc.connectionState !== "failed" && pc.connectionState !== "disconnected") return;
+        if (pc.connectionState !== "failed" && pc.connectionState !== "disconnected" && pc.connectionState !== "connecting") return;
+        if (entry.iceRestartAttempts >= 2) return;
         if (pc.signalingState !== "stable") {
           scheduleIceRestart(1000);
           return;
         }
         try {
+          entry.iceRestartAttempts += 1;
           pc.restartIce();
           void makeOffer(peerId, entry, sendSignal).catch((error: unknown) => noteConnectionError(peerId, error));
+          scheduleIceRestart(12_000);
         } catch {
           noteConnectionError(peerId, new Error("Could not restart the peer connection."));
         }
@@ -400,10 +405,17 @@ export function usePeerTransfer(
       if (pc.connectionState === "connected") {
         if (entry.restartTimer) clearTimeout(entry.restartTimer);
         entry.restartTimer = undefined;
+        entry.iceRestartAttempts = 0;
       } else if (pc.connectionState === "failed") {
+        if (entry.restartTimer) clearTimeout(entry.restartTimer);
+        entry.restartTimer = undefined;
         scheduleIceRestart(0);
       } else if (pc.connectionState === "disconnected") {
+        if (entry.restartTimer) clearTimeout(entry.restartTimer);
+        entry.restartTimer = undefined;
         scheduleIceRestart(2500);
+      } else if (pc.connectionState === "connecting") {
+        scheduleIceRestart(12_000);
       }
     };
     return entry;
